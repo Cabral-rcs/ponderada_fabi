@@ -35,7 +35,7 @@ Terminal 2, navegação:
 cd ponderada_fabi && source install/setup.bash && ros2 run cg_solver navegar
 ```
 
-O nó imprime o labirinto, a posição do robô e do alvo e a rota antes de começar a andar. Quando o robô chega, o simulador troca o labirinto por uma imagem. Qualquer mapa serve: `--map 5.csv`, `--generate` para um labirinto novo, ou nada para um aleatório. O gerador do simulador às vezes deixa o alvo cercado de paredes. Nesse caso os dois nós avisam que não existe caminho e param.
+O nó imprime o labirinto, a posição do robô e do alvo e a rota antes de começar a andar. Quando o robô chega, o simulador troca o labirinto por uma imagem. Qualquer mapa serve: `--map 5.csv`, `--generate` para um labirinto novo, ou nada para um aleatório. O gerador do simulador às vezes deixa o alvo cercado de paredes (medi 72 casos em 10 mil labirintos gerados, uns 0,7%). Nesse caso os dois nós avisam que não existe caminho e param.
 
 ### Parte 2
 
@@ -46,6 +46,14 @@ cd ponderada_fabi && source install/setup.bash && ros2 service call /reset cg_in
 ```
 
 O robô vai percorrer o labirinto todo e voltar para a largada. Depois imprime o mapa que montou, salva o mapa em `mapa_descoberto.csv` (na pasta onde o comando rodou) e vai até o alvo. A rota impressa no fim deve ser igual à da parte 1.
+
+### Se os nós não se enxergarem (WSL)
+
+No meu WSL, os nós ficavam parados esperando o simulador, sem mensagem nenhuma, porque a descoberta do ROS 2 pela rede UDP não funcionava. Usar só memória compartilhada resolveu. Rode isto em todos os terminais antes dos comandos acima:
+
+```bash
+export FASTDDS_BUILTIN_TRANSPORTS=SHM
+```
 
 ## Parte 1: navegação com o mapa
 
