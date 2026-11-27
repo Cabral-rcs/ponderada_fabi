@@ -5,7 +5,7 @@ Este repositório parte do simulador [culling_games](https://github.com/rmnicola
 - `navegar` (parte 1): pede o mapa completo ao simulador, calcula a menor rota até o alvo e leva o robô até lá.
 - `mapear` (parte 2): não usa o mapa do simulador. Explora o labirinto só com os sensores, monta o próprio mapa e depois usa esse mapa para chegar ao alvo pela menor rota.
 
-Tentei deixar o código o mais curto possível. São três arquivos em `src/cg_solver/cg_solver/` e nenhuma dependência além do ROS 2.
+Tentei deixar o código o mais curto possível. São três arquivos em `src/cg_solver/cg_solver/`, e o pacote não depende de nada além do ROS 2.
 
 ## Como rodar
 
@@ -18,7 +18,7 @@ sudo apt install python3-pygame
 Clone e compile. Troque `jazzy` pela sua distro, se for outra:
 
 ```bash
-git clone <url-deste-repo> culling_games && cd culling_games && source /opt/ros/jazzy/setup.bash && colcon build
+git clone https://github.com/Cabral-rcs/ponderada_fabi.git && cd ponderada_fabi && source /opt/ros/jazzy/setup.bash && colcon build
 ```
 
 ### Parte 1
@@ -26,23 +26,23 @@ git clone <url-deste-repo> culling_games && cd culling_games && source /opt/ros/
 Terminal 1, simulador:
 
 ```bash
-cd culling_games && source install/setup.bash && ros2 run cg maze --map 1.csv
+cd ponderada_fabi && source install/setup.bash && ros2 run cg maze --map 1.csv
 ```
 
 Terminal 2, navegação:
 
 ```bash
-cd culling_games && source install/setup.bash && ros2 run cg_solver navegar
+cd ponderada_fabi && source install/setup.bash && ros2 run cg_solver navegar
 ```
 
-O nó imprime o labirinto, a posição do robô e do alvo e a rota antes de começar a andar. Quando o robô chega, o simulador troca o labirinto por uma imagem. Qualquer mapa serve: `--map 5.csv`, `-- --generate` para um labirinto novo, ou nada para um aleatório.
+O nó imprime o labirinto, a posição do robô e do alvo e a rota antes de começar a andar. Quando o robô chega, o simulador troca o labirinto por uma imagem. Qualquer mapa serve: `--map 5.csv`, `--generate` para um labirinto novo, ou nada para um aleatório. O gerador do simulador às vezes deixa o alvo cercado de paredes. Nesse caso os dois nós avisam que não existe caminho e param.
 
 ### Parte 2
 
 Com o simulador ainda aberto, volte o mesmo labirinto para o começo e rode o mapeamento:
 
 ```bash
-cd culling_games && source install/setup.bash && ros2 service call /reset cg_interfaces/srv/Reset "{is_random: false}" && ros2 run cg_solver mapear
+cd ponderada_fabi && source install/setup.bash && ros2 service call /reset cg_interfaces/srv/Reset "{is_random: false}" && ros2 run cg_solver mapear
 ```
 
 O robô vai percorrer o labirinto todo e voltar para a largada. Depois imprime o mapa que montou, salva o mapa em `mapa_descoberto.csv` (na pasta onde o comando rodou) e vai até o alvo. A rota impressa no fim deve ser igual à da parte 1.
@@ -67,14 +67,14 @@ Todo o mapa fica nesse referencial. Por isso, no mapa `1.csv`, o nó `navegar` d
 
 O tópico `/culling_games/robot_sensors` publica o conteúdo das 8 células em volta do robô, diagonais incluídas. Cada sensor tem um deslocamento fixo em relação ao robô (por exemplo, `up_left` é `(-1, -1)`). Somando esse deslocamento à pose, sei em que célula do mapa anotar a leitura. Assim o mapa cresce a cada passo, e algumas células (as diagonais) entram no mapa antes de o robô pisar nelas.
 
-Um detalhe me pegou: o tópico publica a 100 Hz, e logo depois de um movimento ainda pode chegar uma mensagem que descreve a posição antiga. Se eu anotasse essa leitura na pose nova, o mapa ficaria deslocado. A solução foi simples: depois de cada movimento, descarto duas mensagens e uso a terceira.
+Um detalhe me pegou: o tópico publica a 100 Hz, e logo depois de um movimento ainda pode chegar uma mensagem que descreve a posição antiga. Se eu anotasse essa leitura na pose nova, o mapa ficaria deslocado. Por isso, depois de cada movimento, descarto as duas primeiras mensagens e uso a terceira.
 
 ### Exploração com DFS
 
 Para explorar usei busca em profundidade (DFS) com backtracking:
 
 1. Lê os sensores na posição atual.
-2. Se há um vizinho livre (`f`) que ainda não visitei, vou para ele e empilho a direção.
+2. Se há um vizinho livre (`f`) que ainda não visitei, vou para ele e empilho a direção. Se o simulador recusar o passo, marco a célula como parede.
 3. Se não há, desempilho a última direção e faço o movimento oposto, voltando para a célula anterior.
 4. Quando a pilha esvazia, o robô está de volta à largada e já visitou tudo.
 
@@ -102,13 +102,13 @@ Rodei os dois nós em todos os mapas da pasta `src/cg/maps`, sempre na ordem `na
 | 10.csv | 48 | 48 | 780 |
 | test.csv | 25 | 25 | 1.454 |
 
-Nos labirintos, a exploração custa sempre 780 movimentos. Cada um tem 392 células que não são parede, ligadas em árvore. Tirando o alvo, onde o robô não pisa, sobram 391 células e 390 ligações entre elas, e a DFS passa por cada ligação duas vezes (ida e volta). No `test.csv`, que é uma sala aberta, são 1.454, porque a DFS anda em zigue-zague pela sala toda e volta pelo mesmo caminho.
+A conta dos movimentos de exploração é fixa: a DFS entra uma vez em cada célula nova e sai dela uma vez no backtracking, então são 2 × (células visitadas − 1). Os labirintos têm 392 células que não são parede. Tirando o alvo, onde o robô não pisa, sobram 391, e 2 × 390 = 780. O `test.csv` é uma sala aberta com 729 células livres, ou seja, 728 sem o alvo e 2 × 727 = 1.454.
 
 ## Código
 
 ```
 src/cg_solver/cg_solver/
-├── comum.py    # direções, BFS, desenho do mapa e o nó base que manda o robô andar
+├── comum.py    # direções, BFS, planejamento da rota, desenho do mapa e o nó base
 ├── navegar.py  # parte 1
 └── mapear.py   # parte 2
 ```

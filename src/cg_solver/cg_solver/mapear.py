@@ -12,7 +12,7 @@ import rclpy
 from rclpy.qos import qos_profile_sensor_data
 from cg_interfaces.msg import RobotSensors
 
-from .comum import DIRECOES, OPOSTO, Robo, bfs, desenhar, somar
+from .comum import DIRECOES, OPOSTO, Robo, desenhar, em_grade, planejar, somar
 
 # Onde fica cada sensor em relação ao robô, em (linha, coluna).
 SENSORES = {
@@ -48,9 +48,11 @@ class Mapeador(Robo):
             self.mapa[celula] = getattr(self.leitura, sensor)
 
     def andar(self, direcao):
-        if self.mover(direcao):
-            self.pose = somar(self.pose, direcao)  # odometria
-            self.passos += 1
+        if not super().andar(direcao):
+            return False
+        self.pose = somar(self.pose, direcao)  # odometria
+        self.passos += 1
+        return True
 
     def explorar(self):
         """DFS: entra em cada célula livre ainda não visitada e, quando não há
@@ -60,27 +62,21 @@ class Mapeador(Robo):
         self.sentir()
         while True:
             # Só entra em 'f'. Pisar no alvo ('t') acabaria o jogo antes da hora.
-            livres = [d for d in DIRECOES
-                      if self.mapa.get(somar(self.pose, d)) == 'f'
-                      and somar(self.pose, d) not in visitados]
-            if livres:
-                self.andar(livres[0])
-                visitados.add(self.pose)
-                pilha.append(livres[0])
-                self.sentir()
+            novas = [d for d in DIRECOES
+                     if self.mapa.get(somar(self.pose, d)) == 'f'
+                     and somar(self.pose, d) not in visitados]
+            if novas:
+                if self.andar(novas[0]):
+                    visitados.add(self.pose)
+                    pilha.append(novas[0])
+                    self.sentir()
+                else:
+                    # Se o simulador recusou, ali tem parede.
+                    self.mapa[somar(self.pose, novas[0])] = 'b'
             elif pilha:
                 self.andar(OPOSTO[pilha.pop()])
             else:
                 return  # pilha vazia: explorou tudo e está de volta na largada
-
-
-def salvar_csv(mapa, arquivo):
-    linhas = [p[0] for p in mapa]
-    colunas = [p[1] for p in mapa]
-    with open(arquivo, 'w', newline='') as f:
-        csv.writer(f).writerows(
-            [[mapa.get((i, j), '?') for j in range(min(colunas), max(colunas) + 1)]
-             for i in range(min(linhas), max(linhas) + 1)])
 
 
 def main():
@@ -92,18 +88,14 @@ def main():
     print(f'Exploração terminou: {robo.passos} movimentos, '
           f'{len(robo.mapa)} células conhecidas')
     desenhar(robo.mapa)
-    salvar_csv(robo.mapa, 'mapa_descoberto.csv')
+    with open('mapa_descoberto.csv', 'w', newline='') as arquivo:
+        csv.writer(arquivo).writerows(em_grade(robo.mapa))
     print('Mapa salvo em mapa_descoberto.csv')
 
-    alvo = next(p for p, c in robo.mapa.items() if c == 't')
-    livres = {p for p, c in robo.mapa.items() if c != 'b'}
-    rota = bfs(livres, robo.pose, alvo)
-    print(f'Robô em {robo.pose}, alvo em {alvo} (referencial do robô)')
-    print(f'Menor rota ({len(rota)} passos): {" ".join(rota)}')
-
-    for direcao in rota:
-        robo.andar(direcao)
-    print('Chegou no alvo!')
+    print('Posições no referencial do robô, com a largada em (0, 0):')
+    rota = planejar(robo.mapa, robo.pose)
+    if rota is not None:
+        robo.seguir(rota)
 
     robo.destroy_node()
     rclpy.shutdown()

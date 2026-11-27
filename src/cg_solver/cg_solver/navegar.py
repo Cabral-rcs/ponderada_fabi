@@ -2,7 +2,7 @@
 import rclpy
 from cg_interfaces.srv import GetMap
 
-from .comum import Robo, bfs, desenhar
+from .comum import Robo, desenhar, planejar
 
 
 def main():
@@ -19,15 +19,9 @@ def main():
     desenhar(mapa)
 
     inicio = next(p for p, c in mapa.items() if c == 'r')
-    alvo = next(p for p, c in mapa.items() if c == 't')
-    livres = {p for p, c in mapa.items() if c != 'b'}
-    rota = bfs(livres, inicio, alvo)
-    print(f'Robô em {inicio}, alvo em {alvo}')
-    print(f'Menor rota ({len(rota)} passos): {" ".join(rota)}')
-
-    for direcao in rota:
-        robo.mover(direcao)
-    print('Chegou no alvo!')
+    rota = planejar(mapa, inicio)
+    if rota is not None:
+        robo.seguir(rota)
 
     robo.destroy_node()
     rclpy.shutdown()

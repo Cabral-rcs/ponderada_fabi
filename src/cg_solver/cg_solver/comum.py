@@ -17,10 +17,10 @@ def somar(pos, direcao):
 def bfs(livres, inicio, fim):
     """Menor caminho de `inicio` até `fim` passando só por células de `livres`.
 
-    O labirinto é um grafo: cada célula livre é um vértice e cada passo para
-    cima, baixo, esquerda ou direita é uma aresta de custo 1. Como a BFS visita
-    as células em ordem de distância, a primeira vez que chega em `fim` já é
-    pelo caminho mais curto. Devolve a lista de direções (ou None).
+    Cada célula livre é um vértice e cada passo para cima, baixo, esquerda ou
+    direita é uma aresta de custo 1. A BFS visita as células em ordem de
+    distância, então a primeira vez que chega em `fim` é pelo caminho mais
+    curto. Devolve a lista de direções, ou None se não houver caminho.
     """
     veio_de = {inicio: None}
     fila = deque([inicio])
@@ -43,18 +43,37 @@ def bfs(livres, inicio, fim):
     return caminho[::-1]
 
 
-def desenhar(mapa):
-    """Imprime um mapa {posição: célula} como texto. '?' é célula desconhecida."""
-    simbolo = {'b': '#', 'f': ' ', 'r': 'R', 't': 'T'}
+def planejar(mapa, inicio):
+    """Procura o alvo no mapa e calcula a menor rota até ele."""
+    alvo = next((p for p, c in mapa.items() if c == 't'), None)
+    if alvo is None:
+        print('Não achei o alvo no mapa. Se o jogo já foi ganho, rode o /reset.')
+        return None
+    rota = bfs({p for p, c in mapa.items() if c != 'b'}, inicio, alvo)
+    if rota is None:
+        print(f'O alvo em {alvo} está cercado de paredes, não existe caminho.')
+        return None
+    print(f'Robô em {inicio}, alvo em {alvo}')
+    print(f'Menor rota ({len(rota)} passos): {" ".join(rota)}')
+    return rota
+
+
+def em_grade(mapa):
+    """Converte {posição: célula} em lista de linhas. '?' é célula desconhecida."""
     linhas = [p[0] for p in mapa]
     colunas = [p[1] for p in mapa]
-    for i in range(min(linhas), max(linhas) + 1):
-        print(''.join(simbolo.get(mapa.get((i, j)), '?')
-                      for j in range(min(colunas), max(colunas) + 1)))
+    return [[mapa.get((i, j), '?') for j in range(min(colunas), max(colunas) + 1)]
+            for i in range(min(linhas), max(linhas) + 1)]
+
+
+def desenhar(mapa):
+    simbolo = {'b': '#', 'f': ' ', 'r': 'R', 't': 'T'}
+    for linha in em_grade(mapa):
+        print(''.join(simbolo.get(c, '?') for c in linha))
 
 
 class Robo(Node):
-    """Nó com o que as duas partes têm em comum: mandar o robô andar."""
+    """Base das duas partes: anda pelo serviço /move_command."""
 
     def __init__(self, nome):
         super().__init__(nome)
@@ -66,6 +85,15 @@ class Robo(Node):
         rclpy.spin_until_future_complete(self, futuro)
         return futuro.result()
 
-    def mover(self, direcao):
+    def andar(self, direcao):
+        """Pede um passo ao simulador. Devolve False se ele recusar."""
         pedido = MoveCmd.Request(direction=direcao)
         return self.chamar(self.cliente_mover, pedido).success
+
+    def seguir(self, rota):
+        for direcao in rota:
+            if not self.andar(direcao):
+                print(f'O simulador recusou o movimento {direcao}.')
+                return False
+        print('Chegou no alvo!')
+        return True
