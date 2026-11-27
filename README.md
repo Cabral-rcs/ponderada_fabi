@@ -72,15 +72,11 @@ O referencial aparece na saída: no `1.csv`, o `navegar` diz que o alvo está em
 
 ### 4. Problemas no caminho
 
-Leitura atrasada dos sensores. Como o tópico publica a 100 Hz, logo depois de um movimento ainda pode chegar uma mensagem de antes dele. Anotada na pose nova, ela deslocaria o mapa uma célula. Para evitar isso, depois de cada movimento descarto as duas primeiras mensagens e uso a terceira.
-
-Reset que ainda não tinha sido aplicado. Num dos primeiros testes rodei o `mapear` logo depois do `/reset`, e a exploração terminou longe da largada. O simulador só aplica o reset no próximo quadro da janela. O `mapear` começou com o jogo ainda no estado de vitória, e os primeiros movimentos foram recusados. Esperando o robô voltar para a largada antes de rodar, o problema sumiu.
-
-Movimento recusado na exploração. Revisando o código, vi que, se um passo fosse recusado, a direção ia para a pilha mesmo assim, e no backtracking a odometria sairia do lugar. Agora um passo recusado marca a célula como parede, que é exatamente o que o simulador está dizendo.
-
-Alvo cercado no `--generate`. O gerador de labirintos do simulador coloca o alvo no centro, numa célula que às vezes fica cercada de paredes. Rodei o gerador 10 mil vezes e isso aconteceu em 72 (0,7%). Antes o nó quebrava com erro. Agora os dois nós avisam que não há caminho e param. Também tratei o caso de rodar o `navegar` de novo sem `/reset`: o alvo some do mapa e o nó pede o reset.
-
-ROS no WSL. No meu WSL os nós não se enxergavam: o `navegar` ficava parado esperando o `/move_command`. Um teste simples de publicar e assinar um tópico recebeu zero mensagens. A descoberta do Fast DDS pela rede UDP não funcionava ali. Com `FASTDDS_BUILTIN_TRANSPORTS=SHM`, que usa só memória compartilhada, as mensagens chegaram todas.
+- Leitura atrasada: a 100 Hz, pode chegar uma mensagem de antes do movimento e deslocar o mapa. Descarto as duas primeiras leituras depois de cada passo.
+- Reset atrasado: o simulador só aplica o `/reset` no quadro seguinte. Rodando o `mapear` cedo demais, os primeiros passos eram recusados. É só esperar o robô voltar à largada.
+- Passo recusado: ia para a pilha mesmo assim e desalinhava a odometria. Agora marca a célula como parede.
+- Alvo cercado: o `--generate` às vezes fecha o alvo com paredes (72 em 10 mil labirintos). Os nós avisam e param, em vez de quebrar.
+- WSL: os nós não se enxergavam pela rede UDP. Resolvi com `FASTDDS_BUILTIN_TRANSPORTS=SHM`.
 
 ### 5. Testes
 
