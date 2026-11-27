@@ -5,6 +5,8 @@ Solução para o labirinto do simulador [culling_games](https://github.com/rmnic
 - `navegar` (parte 1): usa o mapa completo do simulador e vai até o alvo pela menor rota.
 - `mapear` (parte 2): monta o próprio mapa só com os sensores e depois vai até o alvo usando esse mapa.
 
+Este repositório é a entrega da parte 1 da ponderada (algoritmo de navegação e mapeamento). Aqui, "parte 1" e "parte 2" são as duas etapas do desafio do labirinto, não as partes da ponderada.
+
 ## Como rodar
 
 Precisa de ROS 2 e do pygame (`sudo apt install python3-pygame`). Testei no Kilted. Se a sua distro for outra, troque `jazzy` nos comandos.

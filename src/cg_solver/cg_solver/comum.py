@@ -17,8 +17,8 @@ def somar(pos, direcao):
 def bfs(livres, inicio, fim):
     """Menor caminho de `inicio` até `fim` passando só por células de `livres`.
 
-    Cada célula livre é um vértice e cada passo para cima, baixo, esquerda ou
-    direita é uma aresta de custo 1. A BFS visita as células em ordem de
+    O labirinto vira um grafo: cada célula livre é um vértice e cada passo para
+    cima, baixo, esquerda ou direita é uma aresta de custo 1. A BFS visita as células em ordem de
     distância, então a primeira vez que chega em `fim` é pelo caminho mais
     curto. Devolve a lista de direções, ou None se não houver caminho.
     """
