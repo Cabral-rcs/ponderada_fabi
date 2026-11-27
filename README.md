@@ -1,141 +1,116 @@
-# Projeto Culling Games (cg)
+# Culling Games: navegação e mapeamento do labirinto
 
-Este documento fornece um tutorial sobre como construir, executar e interagir
-com o projeto Culling Games ROS 2.
+Este repositório parte do simulador [culling_games](https://github.com/rmnicola/culling_games), do professor Rodrigo Nicola. O simulador ficou como estava (pacotes `cg`, `cg_interfaces` e `cg_teleop`). A minha solução é o pacote `cg_solver`, com dois nós:
 
-## 1. Construindo o Workspace
+- `navegar` (parte 1): pede o mapa completo ao simulador, calcula a menor rota até o alvo e leva o robô até lá.
+- `mapear` (parte 2): não usa o mapa do simulador. Explora o labirinto só com os sensores, monta o próprio mapa e depois usa esse mapa para chegar ao alvo pela menor rota.
 
-Antes de executar qualquer parte do projeto, você precisa construir os pacotes.
-Navegue até a raiz do workspace e execute:
+Tentei deixar o código o mais curto possível. São três arquivos em `src/cg_solver/cg_solver/` e nenhuma dependência além do ROS 2.
 
-```bash
-colcon build
-```
+## Como rodar
 
-Este comando irá compilar todos os pacotes (`cg`, `cg_interfaces`, `cg_teleop`).
-Lembre-se de "source" o workspace em qualquer novo terminal que você abrir:
+Precisa de ROS 2 (testei no Kilted, mas Humble e Jazzy usam as mesmas APIs) e do pygame, que o simulador usa para abrir a janela:
 
 ```bash
-source install/setup.bash
+sudo apt install python3-pygame
 ```
 
-## 2. Executando o Jogo
-
-O jogo principal é uma janela Pygame que exibe o labirinto e o movimento do
-robô.
-
-Para iniciar o jogo, execute o seguinte comando em um terminal:
+Clone e compile. Troque `jazzy` pela sua distro, se for outra:
 
 ```bash
-ros2 run cg maze
+git clone <url-deste-repo> culling_games && cd culling_games && source /opt/ros/jazzy/setup.bash && colcon build
 ```
 
-### Opções de Carregamento do Labirinto
+### Parte 1
 
-Você pode especificar como o labirinto é carregado usando argumentos adicionais:
-
-*   **Carregar um Labirinto Aleatório (Padrão):** Se nenhum argumento for fornecido, o jogo selecionará um labirinto aleatório do diretório `src/cg/maps`.
-    ```bash
-    ros2 run cg maze
-    ```
-*   **Carregar um Labirinto Específico:** Para carregar um labirinto pelo nome do arquivo (por exemplo, `test.csv`):
-    ```bash
-    ros2 run cg maze -- --map test.csv
-    ```
-*   **Gerar um Novo Labirinto:** Para gerar um novo labirinto aleatório e usá-lo imediatamente (esta opção tem precedência sobre `--map`):
-    ```bash
-    ros2 run cg maze -- --generate
-    ```
-
-## 3. Controlando o Robô
-
-Existem duas maneiras de controlar o robô: usando o nó de teleoperação fornecido
-ou enviando chamadas de serviço.
-
-### Método A: Usando o Nó de Teleoperação por Teclado
-
-Esta é a maneira mais fácil de jogar.
-
-1.  Em um **terminal separado** (enquanto o comando `ros2 run cg maze` ainda
-    estiver em execução), inicie o nó de teleoperação:
-    ```bash
-    ros2 run cg_teleop teleop_keyboard
-    ```
-2.  O terminal exibirá as teclas de atalho. Use as seguintes teclas neste
-    terminal para mover o robô na janela do jogo:
-    *   **Cima:** `w`, `k`, ou a tecla Seta para Cima
-    *   **Baixo:** `s`, `j`, ou a tecla Seta para Baixo
-    *   **Esquerda:** `a`, `h`, ou a tecla Seta para Esquerda
-    *   **Direita:** `d`, `l`, ou a tecla Seta para Direita
-
-### Método B: Enviando Chamadas de Serviço Manuais
-
-Você também pode enviar comandos de movimento individuais usando o serviço
-`/move_command`. Isso é útil para scripts ou depuração.
-
-Para mover o robô um passo, use o comando `ros2 service call`. Por exemplo, para
-mover para cima:
+Terminal 1, simulador:
 
 ```bash
-ros2 service call /move_command cg_interfaces/srv/MoveCmd "{direction: 'up'}"
+cd culling_games && source install/setup.bash && ros2 run cg maze --map 1.csv
 ```
 
-Substitua `'up'` por `'down'`, `'left'` ou `'right'` para outras direções.
-
-## 4. Sensoriamento do Ambiente
-
-O robô publica continuamente seus arredores imediatos em um tópico. Isso simula
-dados de sensores, mostrando o que está nas 8 células adjacentes (incluindo
-diagonais).
-
-*   **Tópico:** `/culling_games/robot_sensors`
-*   **Tipo de Mensagem:** `cg_interfaces/msg/RobotSensors`
-
-Para ver esses dados em tempo real, abra um novo terminal e execute:
+Terminal 2, navegação:
 
 ```bash
-ros2 topic echo /culling_games/robot_sensors
+cd culling_games && source install/setup.bash && ros2 run cg_solver navegar
 ```
 
-Você verá um fluxo de mensagens mostrando o que está nas células `up`, `down`,
-`left`, `right`, `up_left`, etc., em relação ao robô.
+O nó imprime o labirinto, a posição do robô e do alvo e a rota antes de começar a andar. Quando o robô chega, o simulador troca o labirinto por uma imagem. Qualquer mapa serve: `--map 5.csv`, `-- --generate` para um labirinto novo, ou nada para um aleatório.
 
-## 5. Reiniciando o Jogo
+### Parte 2
 
-O serviço `/reset` permite reiniciar o tabuleiro do jogo. Ele suporta dois
-modos.
-
-### Reiniciando o Labirinto Atual
-
-Se você quiser tentar o *mesmo* labirinto novamente desde o início.
-
-*   **Com Teleoperação:** Pressione a tecla `r` no terminal `cg_teleop`.
-*   **Comando Manual:**
-    ```bash
-    ros2 service call /reset cg_interfaces/srv/Reset "{is_random: false}"
-    ```
-
-### Carregando um Novo Labirinto Aleatório
-
-Se você quiser um novo desafio com um labirinto novo e selecionado
-aleatoriamente.
-
-*   **Com Teleoperação:** Pressione a tecla `n` no terminal `cg_teleop`.
-*   **Comando Manual:**
-    ```bash
-    ros2 service call /reset cg_interfaces/srv/Reset "{is_random: true}"
-    ```
-A resposta do serviço informará o nome do arquivo do novo labirinto que foi
-carregado.
-
-## 6. Obtendo os Dados Completos do Labirinto
-
-Se você quiser obter o layout de todo o labirinto atual (por exemplo, para
-construir um mapa externo), você pode usar o serviço `/get_map`.
+Com o simulador ainda aberto, volte o mesmo labirinto para o começo e rode o mapeamento:
 
 ```bash
-ros2 service call /get_map cg_interfaces/srv/GetMap
+cd culling_games && source install/setup.bash && ros2 service call /reset cg_interfaces/srv/Reset "{is_random: false}" && ros2 run cg_solver mapear
 ```
 
-Isso retornará uma representação "achatada" da grade do labirinto e suas
-dimensões.
+O robô vai percorrer o labirinto todo e voltar para a largada. Depois imprime o mapa que montou, salva o mapa em `mapa_descoberto.csv` (na pasta onde o comando rodou) e vai até o alvo. A rota impressa no fim deve ser igual à da parte 1.
+
+## Parte 1: navegação com o mapa
+
+O serviço `/get_map` devolve a grade "achatada" numa lista de letras (`b` parede, `f` livre, `r` robô, `t` alvo) e o formato `(linhas, colunas)`. O índice `i` da lista vira a célula `(i // colunas, i % colunas)`.
+
+Com a grade em mãos, tratei o labirinto como um grafo. Cada célula que não é parede é um vértice, e duas células vizinhas (cima, baixo, esquerda, direita) estão ligadas por uma aresta de custo 1. Como todas as arestas custam o mesmo, a busca em largura (BFS) já encontra o menor caminho. Ela visita primeiro tudo que está a 1 passo da largada, depois tudo a 2 passos, e assim por diante, então a primeira vez que chega no alvo é pela rota mais curta. Não precisei de Dijkstra nem de A* aqui.
+
+Durante a busca guardo, para cada célula, de onde vim e qual movimento fiz. No fim é só voltar do alvo até a largada por esse registro e inverter a lista. A rota sai como uma sequência de `up`, `down`, `left` e `right`, que o nó manda um por um para o serviço `/move_command`, sempre esperando a resposta antes do próximo.
+
+## Parte 2: mapeamento com sensores
+
+### Pose, referencial e odometria
+
+Aqui o robô não recebe o mapa nem sabe em que célula do labirinto começou. Por isso ele usa um referencial próprio: a largada é a origem `(0, 0)` e os eixos são os mesmos do simulador (linha cresce para baixo, coluna para a direita). A pose é estimada por odometria. Cada vez que o simulador aceita um movimento (`success: true`), somo o deslocamento daquela direção na pose. Movimento recusado não muda nada.
+
+Todo o mapa fica nesse referencial. Por isso, no mapa `1.csv`, o nó `navegar` diz que o alvo está em `(14, 14)` e o `mapear` diz `(13, 13)`. É o mesmo lugar, só que medido a partir da largada, que no referencial do simulador fica em `(1, 1)`.
+
+### Leitura dos sensores
+
+O tópico `/culling_games/robot_sensors` publica o conteúdo das 8 células em volta do robô, diagonais incluídas. Cada sensor tem um deslocamento fixo em relação ao robô (por exemplo, `up_left` é `(-1, -1)`). Somando esse deslocamento à pose, sei em que célula do mapa anotar a leitura. Assim o mapa cresce a cada passo, e algumas células (as diagonais) entram no mapa antes de o robô pisar nelas.
+
+Um detalhe me pegou: o tópico publica a 100 Hz, e logo depois de um movimento ainda pode chegar uma mensagem que descreve a posição antiga. Se eu anotasse essa leitura na pose nova, o mapa ficaria deslocado. A solução foi simples: depois de cada movimento, descarto duas mensagens e uso a terceira.
+
+### Exploração com DFS
+
+Para explorar usei busca em profundidade (DFS) com backtracking:
+
+1. Lê os sensores na posição atual.
+2. Se há um vizinho livre (`f`) que ainda não visitei, vou para ele e empilho a direção.
+3. Se não há, desempilho a última direção e faço o movimento oposto, voltando para a célula anterior.
+4. Quando a pilha esvazia, o robô está de volta à largada e já visitou tudo.
+
+O robô nunca pisa no alvo durante a exploração, porque o jogo acaba no momento em que ele chega lá. O alvo é visto pelos sensores e anotado no mapa, e isso basta.
+
+### Volta ao alvo e comparação
+
+Com o mapa pronto, rodo a mesma função `bfs` da parte 1, agora sobre o mapa descoberto, saindo da pose atual (a largada). Isso funciona porque a DFS visita todas as células que dá para alcançar sem passar pelo alvo. O menor caminho até o alvo só passa por células desse tipo, então ele está inteiro no mapa descoberto e a BFS encontra a mesma rota que encontraria com o mapa do simulador.
+
+## Resultados
+
+Rodei os dois nós em todos os mapas da pasta `src/cg/maps`, sempre na ordem `navegar`, `reset`, `mapear`. Em todos, a rota da parte 2 saiu igual à da parte 1, passo por passo, e o simulador registrou a vitória no fim. A exploração sempre terminou de volta em `(0, 0)`, sem nenhum movimento recusado. Também comparei cada `mapa_descoberto.csv` com o arquivo original, célula por célula, e os 11 são idênticos (com a largada marcada como livre).
+
+| Mapa | Menor rota (parte 1) | Menor rota (parte 2) | Movimentos de exploração |
+|---|---|---|---|
+| 1.csv | 102 | 102 | 780 |
+| 2.csv | 102 | 102 | 780 |
+| 3.csv | 192 | 192 | 780 |
+| 4.csv | 114 | 114 | 780 |
+| 5.csv | 204 | 204 | 780 |
+| 6.csv | 110 | 110 | 780 |
+| 7.csv | 96 | 96 | 780 |
+| 8.csv | 164 | 164 | 780 |
+| 9.csv | 190 | 190 | 780 |
+| 10.csv | 48 | 48 | 780 |
+| test.csv | 25 | 25 | 1.454 |
+
+Nos labirintos, a exploração custa sempre 780 movimentos. Cada um tem 392 células que não são parede, ligadas em árvore. Tirando o alvo, onde o robô não pisa, sobram 391 células e 390 ligações entre elas, e a DFS passa por cada ligação duas vezes (ida e volta). No `test.csv`, que é uma sala aberta, são 1.454, porque a DFS anda em zigue-zague pela sala toda e volta pelo mesmo caminho.
+
+## Código
+
+```
+src/cg_solver/cg_solver/
+├── comum.py    # direções, BFS, desenho do mapa e o nó base que manda o robô andar
+├── navegar.py  # parte 1
+└── mapear.py   # parte 2
+```
+
+A BFS fica em `comum.py` e é a mesma nas duas partes. Ela recebe só o conjunto de células livres, a largada e o alvo, então não importa se o mapa veio do simulador ou dos sensores.
