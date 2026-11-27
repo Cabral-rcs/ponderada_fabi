@@ -1,102 +1,92 @@
-# Culling Games: navegação e mapeamento do labirinto
+# Ponderada: navegação e mapeamento no Culling Games
 
-Este repositório parte do simulador [culling_games](https://github.com/rmnicola/culling_games), do professor Rodrigo Nicola. O simulador ficou como estava (pacotes `cg`, `cg_interfaces` e `cg_teleop`). A minha solução é o pacote `cg_solver`, com dois nós:
+Solução para o labirinto do simulador [culling_games](https://github.com/rmnicola/culling_games), do professor Rodrigo Nicola. Não mexi no simulador (pacotes `cg`, `cg_interfaces` e `cg_teleop`). Todo o meu código está no pacote `cg_solver`, que tem dois nós:
 
-- `navegar` (parte 1): pede o mapa completo ao simulador, calcula a menor rota até o alvo e leva o robô até lá.
-- `mapear` (parte 2): não usa o mapa do simulador. Explora o labirinto só com os sensores, monta o próprio mapa e depois usa esse mapa para chegar ao alvo pela menor rota.
-
-Tentei deixar o código o mais curto possível. São três arquivos em `src/cg_solver/cg_solver/`, e o pacote não depende de nada além do ROS 2.
+- `navegar` (parte 1): usa o mapa completo do simulador e vai até o alvo pela menor rota.
+- `mapear` (parte 2): monta o próprio mapa só com os sensores e depois vai até o alvo usando esse mapa.
 
 ## Como rodar
 
-Precisa de ROS 2 (testei no Kilted, mas Humble e Jazzy usam as mesmas APIs) e do pygame, que o simulador usa para abrir a janela:
-
-```bash
-sudo apt install python3-pygame
-```
-
-Clone e compile. Troque `jazzy` pela sua distro, se for outra:
+Precisa de ROS 2 e do pygame (`sudo apt install python3-pygame`). Testei no Kilted. Se a sua distro for outra, troque `jazzy` nos comandos.
 
 ```bash
 git clone https://github.com/Cabral-rcs/ponderada_fabi.git && cd ponderada_fabi && source /opt/ros/jazzy/setup.bash && colcon build
 ```
 
-### Parte 1
-
-Terminal 1, simulador:
+Terminal 1, simulador (também aceita `--map 5.csv`, `--generate` ou nenhum argumento para um mapa aleatório):
 
 ```bash
 cd ponderada_fabi && source install/setup.bash && ros2 run cg maze --map 1.csv
 ```
 
-Terminal 2, navegação:
+Terminal 2, parte 1:
 
 ```bash
 cd ponderada_fabi && source install/setup.bash && ros2 run cg_solver navegar
 ```
 
-O nó imprime o labirinto, a posição do robô e do alvo e a rota antes de começar a andar. Quando o robô chega, o simulador troca o labirinto por uma imagem. Qualquer mapa serve: `--map 5.csv`, `--generate` para um labirinto novo, ou nada para um aleatório. O gerador do simulador às vezes deixa o alvo cercado de paredes (medi 72 casos em 10 mil labirintos gerados, uns 0,7%). Nesse caso os dois nós avisam que não existe caminho e param.
-
-### Parte 2
-
-Com o simulador ainda aberto, volte o mesmo labirinto para o começo e rode o mapeamento:
+Terminal 2, parte 2 (volta o labirinto para o começo e explora):
 
 ```bash
 cd ponderada_fabi && source install/setup.bash && ros2 service call /reset cg_interfaces/srv/Reset "{is_random: false}" && ros2 run cg_solver mapear
 ```
 
-O robô vai percorrer o labirinto todo e voltar para a largada. Depois imprime o mapa que montou, salva o mapa em `mapa_descoberto.csv` (na pasta onde o comando rodou) e vai até o alvo. A rota impressa no fim deve ser igual à da parte 1.
+O `mapear` salva o mapa que montou em `mapa_descoberto.csv`, na pasta onde o comando rodou. A rota que ele imprime no fim deve ser igual à da parte 1.
 
-### Se os nós não se enxergarem (WSL)
+No WSL, se os nós ficarem parados esperando o simulador, rode `export FASTDDS_BUILTIN_TRANSPORTS=SHM` em todos os terminais antes dos comandos (explico isso no devlog).
 
-No meu WSL, os nós ficavam parados esperando o simulador, sem mensagem nenhuma, porque a descoberta do ROS 2 pela rede UDP não funcionava. Usar só memória compartilhada resolveu. Rode isto em todos os terminais antes dos comandos acima:
+## Devlog
 
-```bash
-export FASTDDS_BUILTIN_TRANSPORTS=SHM
-```
+### 1. Lendo o simulador
 
-## Parte 1: navegação com o mapa
+Antes de escrever qualquer coisa, li o código do `cg` para saber o que o robô oferece:
 
-O serviço `/get_map` devolve a grade "achatada" numa lista de letras (`b` parede, `f` livre, `r` robô, `t` alvo) e o formato `(linhas, colunas)`. O índice `i` da lista vira a célula `(i // colunas, i % colunas)`.
+- `/get_map` devolve a grade inteira numa lista "achatada" e o formato `(linhas, colunas)`. As células são `b` (parede), `f` (livre), `r` (robô) e `t` (alvo).
+- `/move_command` recebe `up`, `down`, `left` ou `right` e responde se o movimento foi aceito.
+- `/culling_games/robot_sensors` publica, a 100 Hz, o que há nas 8 células em volta do robô, diagonais incluídas.
+- `/reset` recarrega o labirinto.
 
-Com a grade em mãos, tratei o labirinto como um grafo. Cada célula que não é parede é um vértice, e duas células vizinhas (cima, baixo, esquerda, direita) estão ligadas por uma aresta de custo 1. Como todas as arestas custam o mesmo, a busca em largura (BFS) já encontra o menor caminho. Ela visita primeiro tudo que está a 1 passo da largada, depois tudo a 2 passos, e assim por diante, então a primeira vez que chega no alvo é pela rota mais curta. Não precisei de Dijkstra nem de A* aqui.
+Quando o robô pisa no alvo, o jogo acaba e o simulador passa a recusar qualquer movimento. Isso pesou na parte 2.
 
-Durante a busca guardo, para cada célula, de onde vim e qual movimento fiz. No fim é só voltar do alvo até a largada por esse registro e inverter a lista. A rota sai como uma sequência de `up`, `down`, `left` e `right`, que o nó manda um por um para o serviço `/move_command`, sempre esperando a resposta antes do próximo.
+Decidi deixar o simulador intacto e colocar tudo num pacote separado, `cg_solver`, com o código mais curto que eu conseguisse.
 
-## Parte 2: mapeamento com sensores
+### 2. Parte 1: BFS sobre o mapa do simulador
 
-### Pose, referencial e odometria
+O `navegar` chama `/get_map` e transforma a lista num dicionário `{(linha, coluna): célula}`. O índice `i` vira `(i // colunas, i % colunas)`.
 
-Aqui o robô não recebe o mapa nem sabe em que célula do labirinto começou. Por isso ele usa um referencial próprio: a largada é a origem `(0, 0)` e os eixos são os mesmos do simulador (linha cresce para baixo, coluna para a direita). A pose é estimada por odometria. Cada vez que o simulador aceita um movimento (`success: true`), somo o deslocamento daquela direção na pose. Movimento recusado não muda nada.
+Para achar a rota, tratei cada célula livre como vértice de um grafo, ligada às vizinhas de cima, baixo, esquerda e direita. Usei BFS. Todo passo custa 1, e com custo igual a BFS já devolve o menor caminho, então A* ou Dijkstra não acrescentariam nada. Durante a busca guardo de onde cheguei em cada célula e, no fim, refaço o caminho de trás para frente a partir do alvo.
 
-Todo o mapa fica nesse referencial. Por isso, no mapa `1.csv`, o nó `navegar` diz que o alvo está em `(14, 14)` e o `mapear` diz `(13, 13)`. É o mesmo lugar, só que medido a partir da largada, que no referencial do simulador fica em `(1, 1)`.
+A rota vira uma lista de direções, que o nó manda uma por vez para `/move_command`, sempre esperando a resposta antes da próxima. No `1.csv` deu 102 passos.
 
-### Leitura dos sensores
+### 3. Parte 2: mapa próprio com os sensores
 
-O tópico `/culling_games/robot_sensors` publica o conteúdo das 8 células em volta do robô, diagonais incluídas. Cada sensor tem um deslocamento fixo em relação ao robô (por exemplo, `up_left` é `(-1, -1)`). Somando esse deslocamento à pose, sei em que célula do mapa anotar a leitura. Assim o mapa cresce a cada passo, e algumas células (as diagonais) entram no mapa antes de o robô pisar nelas.
+O `mapear` não chama `/get_map`. O robô não sabe em que célula do labirinto começou, então criei um referencial próprio: a largada é `(0, 0)` e os eixos são os mesmos do simulador (linha para baixo, coluna para a direita). A pose é calculada por odometria. Cada movimento aceito soma o deslocamento daquela direção, e um movimento recusado não muda nada.
 
-Um detalhe me pegou: o tópico publica a 100 Hz, e logo depois de um movimento ainda pode chegar uma mensagem que descreve a posição antiga. Se eu anotasse essa leitura na pose nova, o mapa ficaria deslocado. Por isso, depois de cada movimento, descarto as duas primeiras mensagens e uso a terceira.
+Cada sensor tem um deslocamento fixo em relação ao robô (`up_left` é `(-1, -1)`, por exemplo). Somo esse deslocamento à pose e anoto a leitura na célula certa do mapa.
 
-### Exploração com DFS
+Para explorar, usei DFS com uma pilha. O robô entra na primeira vizinha livre que ainda não visitou e empilha a direção. Quando não tem mais para onde ir, desempilha e faz o movimento oposto (backtracking). Quando a pilha esvazia, ele está de volta na largada e já passou por tudo. O robô não entra no alvo durante a exploração, porque isso encerraria o jogo. Basta os sensores verem o alvo para ele entrar no mapa.
 
-Para explorar usei busca em profundidade (DFS) com backtracking:
+No fim, rodo a mesma `bfs` da parte 1 sobre o mapa descoberto, saindo da largada. A DFS passa por todas as células que dá para alcançar sem pisar no alvo, e o menor caminho até o alvo só usa células desse tipo. Por isso a rota sai igual à da parte 1.
 
-1. Lê os sensores na posição atual.
-2. Se há um vizinho livre (`f`) que ainda não visitei, vou para ele e empilho a direção. Se o simulador recusar o passo, marco a célula como parede.
-3. Se não há, desempilho a última direção e faço o movimento oposto, voltando para a célula anterior.
-4. Quando a pilha esvazia, o robô está de volta à largada e já visitou tudo.
+O referencial aparece na saída: no `1.csv`, o `navegar` diz que o alvo está em `(14, 14)` e o `mapear` diz `(13, 13)`. É a mesma célula, medida a partir da largada, que no simulador fica em `(1, 1)`.
 
-O robô nunca pisa no alvo durante a exploração, porque o jogo acaba no momento em que ele chega lá. O alvo é visto pelos sensores e anotado no mapa, e isso basta.
+### 4. Problemas no caminho
 
-### Volta ao alvo e comparação
+Leitura atrasada dos sensores. Como o tópico publica a 100 Hz, logo depois de um movimento ainda pode chegar uma mensagem de antes dele. Anotada na pose nova, ela deslocaria o mapa uma célula. Para evitar isso, depois de cada movimento descarto as duas primeiras mensagens e uso a terceira.
 
-Com o mapa pronto, rodo a mesma função `bfs` da parte 1, agora sobre o mapa descoberto, saindo da pose atual (a largada). Isso funciona porque a DFS visita todas as células que dá para alcançar sem passar pelo alvo. O menor caminho até o alvo só passa por células desse tipo, então ele está inteiro no mapa descoberto e a BFS encontra a mesma rota que encontraria com o mapa do simulador.
+Reset que ainda não tinha sido aplicado. Num dos primeiros testes rodei o `mapear` logo depois do `/reset`, e a exploração terminou longe da largada. O simulador só aplica o reset no próximo quadro da janela. O `mapear` começou com o jogo ainda no estado de vitória, e os primeiros movimentos foram recusados. Esperando o robô voltar para a largada antes de rodar, o problema sumiu.
 
-## Resultados
+Movimento recusado na exploração. Revisando o código, vi que, se um passo fosse recusado, a direção ia para a pilha mesmo assim, e no backtracking a odometria sairia do lugar. Agora um passo recusado marca a célula como parede, que é exatamente o que o simulador está dizendo.
 
-Rodei os dois nós em todos os mapas da pasta `src/cg/maps`, sempre na ordem `navegar`, `reset`, `mapear`. Em todos, a rota da parte 2 saiu igual à da parte 1, passo por passo, e o simulador registrou a vitória no fim. A exploração sempre terminou de volta em `(0, 0)`, sem nenhum movimento recusado. Também comparei cada `mapa_descoberto.csv` com o arquivo original, célula por célula, e os 11 são idênticos (com a largada marcada como livre).
+Alvo cercado no `--generate`. O gerador de labirintos do simulador coloca o alvo no centro, numa célula que às vezes fica cercada de paredes. Rodei o gerador 10 mil vezes e isso aconteceu em 72 (0,7%). Antes o nó quebrava com erro. Agora os dois nós avisam que não há caminho e param. Também tratei o caso de rodar o `navegar` de novo sem `/reset`: o alvo some do mapa e o nó pede o reset.
 
-| Mapa | Menor rota (parte 1) | Menor rota (parte 2) | Movimentos de exploração |
+ROS no WSL. No meu WSL os nós não se enxergavam: o `navegar` ficava parado esperando o `/move_command`. Um teste simples de publicar e assinar um tópico recebeu zero mensagens. A descoberta do Fast DDS pela rede UDP não funcionava ali. Com `FASTDDS_BUILTIN_TRANSPORTS=SHM`, que usa só memória compartilhada, as mensagens chegaram todas.
+
+### 5. Testes
+
+Rodei `navegar`, `/reset` e `mapear` em todos os mapas da pasta `src/cg/maps`. Em todos, a rota da parte 2 saiu idêntica à da parte 1 e a exploração terminou na largada, sem nenhum movimento recusado. Também comparei cada `mapa_descoberto.csv` com o arquivo original, célula por célula, e todos bateram.
+
+| Mapa | Parte 1 (passos) | Parte 2 (passos) | Movimentos de exploração |
 |---|---|---|---|
 | 1.csv | 102 | 102 | 780 |
 | 2.csv | 102 | 102 | 780 |
@@ -110,7 +100,9 @@ Rodei os dois nós em todos os mapas da pasta `src/cg/maps`, sempre na ordem `na
 | 10.csv | 48 | 48 | 780 |
 | test.csv | 25 | 25 | 1.454 |
 
-A conta dos movimentos de exploração é fixa: a DFS entra uma vez em cada célula nova e sai dela uma vez no backtracking, então são 2 × (células visitadas − 1). Os labirintos têm 392 células que não são parede. Tirando o alvo, onde o robô não pisa, sobram 391, e 2 × 390 = 780. O `test.csv` é uma sala aberta com 729 células livres, ou seja, 728 sem o alvo e 2 × 727 = 1.454.
+A exploração sempre gasta 2 × (células visitadas − 1) movimentos, uma ida e uma volta por célula. Os labirintos têm 391 células livres sem contar o alvo, o que dá 780. O `test.csv` é uma sala aberta com 728, o que dá 1.454.
+
+Para o teste final clonei este repositório do GitHub, compilei do zero e rodei o simulador e os nós em terminais separados, como descrito acima. Usei o `1.csv`, o `test.csv` e três labirintos do `--generate`, e as rotas das duas partes bateram em todos. Depois que o robô chega, qualquer movimento extra é recusado com `Game has already been won`, o que confirma que ele está no alvo.
 
 ## Código
 
@@ -121,4 +113,4 @@ src/cg_solver/cg_solver/
 └── mapear.py   # parte 2
 ```
 
-A BFS fica em `comum.py` e é a mesma nas duas partes. Ela recebe só o conjunto de células livres, a largada e o alvo, então não importa se o mapa veio do simulador ou dos sensores.
+A BFS está em `comum.py` e é a mesma nas duas partes. Ela recebe só as células livres, a largada e o alvo, sem saber se o mapa veio do simulador ou dos sensores.
